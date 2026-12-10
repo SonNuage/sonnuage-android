@@ -63,7 +63,7 @@ public sealed class AndroidPlayer(QueueStore queueStore, PlaybackSettings settin
     /// <summary>Un autre appareil du compte joue : celui-ci se met en pause, sa file reste.</summary>
     public Task ReleaseAsync() => OnMain(c =>
     {
-        if (c.IsPlaying) c.Pause();
+        if (Local(c).IsPlaying) c.Pause();
     });
 
     public Task PlayAsync(IReadOnlyList<TrackDto> tracks, int startIndex = 0, bool? shuffle = null) => OnMain(c =>
@@ -73,6 +73,16 @@ public sealed class AndroidPlayer(QueueStore queueStore, PlaybackSettings settin
         // Le service mélange à la réception si le shuffle est actif : on fixe le mode avant d'envoyer la file.
         if (shuffle is { } s && c.ShuffleModeEnabled != s) c.ShuffleModeEnabled = s;
         c.SetMediaItems(tracks.Select(browser.Item).ToList(), start, 0);
+        c.Prepare();
+        c.Play();
+    });
+
+    /// <summary>Lance la file directement à une position : un seul chargement, sans passer par le début.</summary>
+    public Task PlayAtAsync(IReadOnlyList<TrackDto> tracks, int startIndex, double startSeconds) => OnMain(c =>
+    {
+        if (tracks.Count == 0) return;
+        var start = Math.Clamp(startIndex, 0, tracks.Count - 1);
+        c.SetMediaItems(tracks.Select(browser.Item).ToList(), start, (long)(Math.Max(0, startSeconds) * 1000));
         c.Prepare();
         c.Play();
     });
@@ -93,15 +103,24 @@ public sealed class AndroidPlayer(QueueStore queueStore, PlaybackSettings settin
 
     public Task TogglePlayAsync() => OnMain(c =>
     {
-        if (c.IsPlaying)
+        var local = Local(c);
+        if (local.IsPlaying)
         {
             c.Pause();
             return;
         }
-        if (c.PlaybackState == PlayerConst.StateIdle) c.Prepare();
-        if (c.PlaybackState == PlayerConst.StateEnded) c.SeekTo(0, 0);
+        if (local.State == PlayerConst.StateIdle) c.Prepare();
+        if (local.State == PlayerConst.StateEnded) c.SeekTo(0, 0);
         c.Play();
     });
+
+    /// <summary>
+    /// Le lecteur local tel qu'il est. En Jam « hôte seulement », la session montre la lecture de l'hôte (casque,
+    /// notification : voir <see cref="JamRoutingPlayer"/>) ; l'interface et les autres appareils du compte doivent, eux,
+    /// voir le lecteur local muet : sinon le téléphone se déclarerait lecteur actif dès que l'hôte joue.
+    /// </summary>
+    private static (bool PlayWhenReady, bool IsPlaying, int State) Local(MediaController c) =>
+        JamRoutingPlayer.Current is { ShowsHost: true } routing ? routing.Local : (c.PlayWhenReady, c.IsPlaying, c.PlaybackState);
 
     public Task NextAsync() => OnMain(c => c.SeekToNextMediaItem());
 
@@ -109,6 +128,9 @@ public sealed class AndroidPlayer(QueueStore queueStore, PlaybackSettings settin
     public Task PreviousAsync() => OnMain(c => c.SeekToPrevious());
 
     public Task SeekAsync(double seconds) => OnMain(c => c.SeekTo((long)(seconds * 1000)));
+
+    /// <summary>Vitesse de lecture, hauteur conservée (Media3 étire le temps, sans effet « chipmunk »).</summary>
+    public Task SetSpeedAsync(double speed) => OnMain(c => c.SetPlaybackSpeed((float)Math.Clamp(speed, 0.5, 2.0)));
 
     public Task JumpToAsync(int queueIndex) => OnMain(c =>
     {
@@ -196,7 +218,10 @@ public sealed class AndroidPlayer(QueueStore queueStore, PlaybackSettings settin
     {
         var context = Android.App.Application.Context;
         var token = new SessionToken(context, new ComponentName(context, Java.Lang.Class.FromType(typeof(PlaybackService))));
-        var result = await new MediaController.Builder(context, token).BuildAsync()!.AsTask();
+        // Se signale à la session : ses commandes ne sont pas routées vers un Jam (voir JamRoutingPlayer).
+        var hints = new Android.OS.Bundle();
+        hints.PutBoolean(Playback.JamRoutingPlayer.AppControllerHint, true);
+        var result = await new MediaController.Builder(context, token).SetConnectionHints(hints)!.BuildAsync()!.AsTask();
         var controller = result.JavaCast<MediaController>()!;
         controller.AddListener(new Listener(this));
         // Ancien réglage par le gain du lecteur (avant le volume système) : il ne doit plus atténuer le son.
@@ -227,11 +252,12 @@ public sealed class AndroidPlayer(QueueStore queueStore, PlaybackSettings settin
         }
         var index = c.CurrentMediaItemIndex;
         var current = index >= 0 && index < _queue.Count ? _queue[index] : null;
+        var local = Local(c);
         _state = new PlayerState(
             _queue,
             current is null ? -1 : index,
-            c.IsPlaying,
-            c.PlayWhenReady && c.PlaybackState == PlayerConst.StateBuffering,
+            local.IsPlaying,
+            local.PlayWhenReady && local.State == PlayerConst.StateBuffering,
             Math.Max(0, c.CurrentPosition) / 1000.0,
             c.Duration > 0 ? c.Duration / 1000.0 : current?.DurationSeconds ?? 0,
             c.ShuffleModeEnabled,
@@ -246,8 +272,8 @@ public sealed class AndroidPlayer(QueueStore queueStore, PlaybackSettings settin
 
         if (_ticker is not null)
         {
-            if (c.IsPlaying && !_ticker.IsRunning) _ticker.Start();
-            else if (!c.IsPlaying && _ticker.IsRunning) _ticker.Stop();
+            if (local.IsPlaying && !_ticker.IsRunning) _ticker.Start();
+            else if (!local.IsPlaying && _ticker.IsRunning) _ticker.Stop();
         }
         StateChanged?.Invoke();
     }

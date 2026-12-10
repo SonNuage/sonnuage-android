@@ -35,11 +35,15 @@ public sealed class PlaybackService : MediaLibraryService
     private static SimpleCache? _cache;
 
     private MediaLibrarySession? _session;
+    /// <summary>Le lecteur direct (la session, elle, voit <see cref="JamRoutingPlayer"/>).</summary>
+    private ShufflingPlayer? _player;
     private Prefetcher? _prefetcher;
     private AccountStore? _accounts;
     private QueueStore? _queue;
     private Crossfader? _crossfader;
     private Glyph.GlyphCloud? _glyph;
+    private LinkedPlayer? _linked;
+    private JamRoutingPlayer? _routing;
 
     /// <summary>Clé de sauvegarde de la file actuellement chargée (celle du compte à qui elle appartient).</summary>
     private string? _queueKey;
@@ -65,12 +69,14 @@ public sealed class PlaybackService : MediaLibraryService
             .SetCache(cache)!
             .SetUpstreamDataSourceFactory(http)!
             .SetFlags(CacheDataSource.FlagIgnoreCacheOnError)!;
-        var resolver = new StreamResolver(api, settings, accounts, cache);
+        var resolver = new StreamResolver(api, settings, accounts, cache, services.GetRequiredService<YoutubeDirect>());
         var extractors = new DefaultExtractorsFactory()
             .SetConstantBitrateSeekingEnabled(true)!
             .SetConstantBitrateSeekingAlwaysEnabled(true)!;
         var loadControl = new DefaultLoadControl.Builder()
-            .SetBufferDurationsMs(30_000, 300_000, 1_500, 3_000)!
+            // Lecture dès 250 ms en mémoire (au lieu de 1,5 s) : le démarrage gagne ~1 s sur un flux lent à venir
+            // (transcodage, YouTube), et le tampon se remplit ensuite bien plus vite que la lecture.
+            .SetBufferDurationsMs(30_000, 300_000, 250, 2_000)!
             .Build();
         var audio = new AudioAttributes.Builder()
             .SetUsage(C.UsageMedia)!
@@ -86,7 +92,7 @@ public sealed class PlaybackService : MediaLibraryService
             .SetWakeMode(C.WakeModeNetwork)!
             .Build()!;
         exo.ShuffleOrder = new ShuffleOrderUnshuffledShuffleOrder(0);
-        var player = new ShufflingPlayer(exo);
+        var player = _player = new ShufflingPlayer(exo);
         // Second lecteur du fondu enchaîné (voir Crossfader) : mêmes sources et même cache, sans focus audio ni
         // gestion du casque débranché, que le principal porte pour les deux.
         var tail = new ExoPlayerBuilder(this)
@@ -99,15 +105,22 @@ public sealed class PlaybackService : MediaLibraryService
         _glyph = Glyph.GlyphCloud.ForApp(this);
 
         var activity = PendingIntent.GetActivity(this, 0, new Intent(this, typeof(MainActivity)), PendingIntentFlags.Immutable | PendingIntentFlags.UpdateCurrent);
-        _session = new MediaLibrarySession.Builder(this, player, new LibraryCallback(browser, queue))
+        // La session voit le lecteur à travers JamRoutingPlayer : dans un Jam, notification, casque et Android Auto
+        // pilotent l'hôte. Le reste du service garde le lecteur direct.
+        var linked = _linked = services.GetRequiredService<SonNuage.UI.Services.IPlayer>() as LinkedPlayer;
+        var routing = _routing = JamRoutingPlayer.Current = new JamRoutingPlayer(player, () => linked?.Route);
+        _session = new MediaLibrarySession.Builder(this, routing, new LibraryCallback(browser, queue, () => linked?.Route))
             .SetSessionActivity(activity!)!
             .Build();
+        routing.Session = _session;
+        // LinkedPlayer relaie les changements du Jam (IPlayerRoute.ShownChanged) : la notification suit l'hôte.
+        if (linked is not null) linked.StateChanged += routing.Refresh;
         // Après la session : à chaque changement de piste, elle publie le nouveau titre (notification, Android Auto)
         // avant nos traitements.
-        player.AddListener(new PlayerEvents(player, _prefetcher, crossfader, queue, () => _queueKey, api, settings, browser, _glyph));
+        player.AddListener(new PlayerEvents(player, _prefetcher, crossfader, queue, () => _queueKey, api, settings, browser, _glyph, () => linked?.Route));
         accounts.ActiveChanged += OnAccountChanged;
         // Les autres appareils du compte voient ce que joue le téléphone et le pilotent, même sans interface ouverte.
-        if (services.GetRequiredService<SonNuage.UI.Services.IPlayer>() is LinkedPlayer linked)
+        if (linked is not null)
         {
             _ = services.GetRequiredService<Services.AndroidPlayer>().AttachAsync();
             _ = linked.ConnectAsync();
@@ -120,7 +133,7 @@ public sealed class PlaybackService : MediaLibraryService
     /// </summary>
     private void OnAccountChanged() => MainThread.BeginInvokeOnMainThread(async () =>
     {
-        if (_session?.Player is not { } player || _queue is not { } queue) return;
+        if (_session is null || _player is not { } player || _queue is not { } queue) return;
         queue.Save(player, _queueKey);
         _queueKey = null;
         _prefetcher?.Cancel();
@@ -134,7 +147,7 @@ public sealed class PlaybackService : MediaLibraryService
             _session.NotifyChildrenChanged(id, int.MaxValue, null);
         }
         var saved = await queue.LoadAsync();
-        if (saved is null || _session?.Player is not { } current || current.MediaItemCount > 0) return;
+        if (saved is null || _session is null || _player is not { } current || current.MediaItemCount > 0) return;
         saved.LoadInto(current);
     });
 
@@ -146,6 +159,8 @@ public sealed class PlaybackService : MediaLibraryService
     public override void OnDestroy()
     {
         if (_accounts is not null) _accounts.ActiveChanged -= OnAccountChanged;
+        if (_linked is not null && _routing is not null) _linked.StateChanged -= _routing.Refresh;
+        if (JamRoutingPlayer.Current == _routing) JamRoutingPlayer.Current = null;
         _prefetcher?.Cancel();
         _crossfader?.Release();
         _crossfader = null;
@@ -174,7 +189,7 @@ public sealed class PlaybackService : MediaLibraryService
     }
 
     /// <summary>Événements du lecteur : pré-chargement, historique d'écoute, sauvegarde de la file.</summary>
-    private sealed class PlayerEvents(Media3IPlayer player, Prefetcher prefetcher, Crossfader crossfader, QueueStore queue, Func<string?> queueKey, ApiClient api, PlaybackSettings settings, LibraryBrowser browser, Glyph.GlyphCloud? glyph) : Java.Lang.Object, IPlayerListener
+    private sealed class PlayerEvents(Media3IPlayer player, Prefetcher prefetcher, Crossfader crossfader, QueueStore queue, Func<string?> queueKey, ApiClient api, PlaybackSettings settings, LibraryBrowser browser, Glyph.GlyphCloud? glyph, Func<IPlayerRoute?> jam) : Java.Lang.Object, IPlayerListener
     {
         // Un seul appel de lecture infinie à la fois : deux changements de piste rapprochés ne doivent pas doubler l'ajout.
         private bool _extending;
@@ -207,18 +222,23 @@ public sealed class PlaybackService : MediaLibraryService
         private void Extend()
         {
             if (_extending || queueKey() is not { } key) return;
+            // Dans un Jam, la file est celle de l'hôte : rien à ajouter après son titre.
+            if (jam() is { Routes: true }) return;
             var station = player.QueueStation();
             var infinitePlay = settings.InfinitePlay;
             if (!QueueRefill.Applies(station is not null, infinitePlay, player.RepeatMode == PlayerConst.RepeatOff)) return;
             var count = player.MediaItemCount;
             var needed = InfinitePlay.Needed(count, player.CurrentMediaItemIndex, QueueRefill.Ahead(station is not null, settings.InfiniteAhead));
             if (needed == 0) return;
-            var ids = new List<Guid>(count);
+            var queued = new List<Guid?>(count);
             for (var i = 0; i < count; i++)
             {
-                if (TrackItems.ToTrack(player.GetMediaItemAt(i)) is { } t) ids.Add(t.Id);
+                queued.Add(TrackItems.ToTrack(player.GetMediaItemAt(i)) is { } t && !YoutubeTracks.IsYoutube(t) ? t.Id : null);
             }
-            var request = new RadioRequest(InfinitePlay.Seeds(ids, player.CurrentMediaItemIndex), ids.TakeLast(RadioRequest.MaxIds).ToList(), needed);
+            var (ids, current) = QueueRefill.ServerTracks(queued, player.CurrentMediaItemIndex);
+            // Aucun morceau du serveur joué : la lecture infinie n'a rien sur quoi s'appuyer.
+            if (current < 0 && station is null) return;
+            var request = new RadioRequest(InfinitePlay.Seeds(ids, current), ids.TakeLast(RadioRequest.MaxIds).ToList(), needed);
             _extending = true;
             _ = Task.Run(async () =>
             {
@@ -269,6 +289,16 @@ public sealed class PlaybackService : MediaLibraryService
 
         public void OnRepeatModeChanged(int repeatMode) => prefetcher.Schedule(player);
 
+        /// <summary>
+        /// Jam en mode invité : le système a coupé le son ici (casque débranché, focus audio perdu). Sans retenue, la
+        /// synchro relancerait la lecture au tour suivant, sur le haut-parleur. L'hôte, lui, continue.
+        /// </summary>
+        public void OnPlayWhenReadyChanged(bool playWhenReady, int reason)
+        {
+            if (playWhenReady || reason is not (PlayerConst.PlayWhenReadyAudioBecomingNoisy or PlayerConst.PlayWhenReadyAudioFocusLoss)) return;
+            if (jam() is { Routes: true } route) route.HoldLocalAudio();
+        }
+
         public void OnIsPlayingChanged(bool isPlaying)
         {
             if (!isPlaying) queue.Save(player, queueKey());
@@ -297,6 +327,8 @@ public sealed class PlaybackService : MediaLibraryService
         {
             // Pas de clé : la file est en cours de vidage pour un changement de compte, l'écoute n'est pas à imputer.
             if (queueKey() is null || TrackItems.ToTrack(item) is not { } track) return;
+            // Titre joué directement depuis YouTube (Jam) : inconnu du serveur, pas d'historique.
+            if (YoutubeTracks.IsYoutube(track)) return;
             if (ListenRule.Played(seconds, track.DurationSeconds, completed) is not { } played) return;
             _ = Task.Run(async () =>
             {
@@ -313,7 +345,7 @@ public sealed class PlaybackService : MediaLibraryService
     }
 
     /// <summary>Arborescence Android Auto, recherche, résolution des éléments demandés et reprise de lecture.</summary>
-    private sealed class LibraryCallback(LibraryBrowser browser, QueueStore queue) : Java.Lang.Object, MediaLibrarySession.ICallback
+    private sealed class LibraryCallback(LibraryBrowser browser, QueueStore queue, Func<SonNuage.UI.Services.IPlayerRoute?> route) : Java.Lang.Object, MediaLibrarySession.ICallback
     {
         private const int ErrorNotSupported = -6;
         private readonly object _searchLock = new();
@@ -378,6 +410,13 @@ public sealed class PlaybackService : MediaLibraryService
         public IListenableFuture? OnPlaybackResumption(MediaSession? mediaSession, MediaSession.ControllerInfo? controller) =>
             FutureExtensions.FromTask(async () =>
             {
+                // Dans un Jam, « lecture » sur un lecteur local vide (casque, notification) est pour l'hôte : Media3
+                // demande ici une file à reprendre et, faute de file, relancerait le lecteur local sans contrôleur.
+                if (route() is { Routes: true } r)
+                {
+                    await r.SetPlayingAsync(true);
+                    throw new InvalidOperationException("Jam : la lecture est envoyée à l'hôte.");
+                }
                 var saved = await queue.LoadAsync() ?? throw new InvalidOperationException("Aucune file à reprendre.");
                 return saved.StartPosition();
             });
