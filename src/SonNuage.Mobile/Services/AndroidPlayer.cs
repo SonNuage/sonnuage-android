@@ -29,6 +29,7 @@ public sealed class AndroidPlayer(QueueStore queueStore, PlaybackSettings settin
 
     /// <summary>Le service enchaîne en fondu avec un second ExoPlayer (<see cref="Crossfader"/>) : le réglage s'affiche.</summary>
     public bool SupportsCrossfade => true;
+    public bool SupportsVolumeNormalization => true;
     public event Action? StateChanged;
 
     public Task RestoreAsync() => OnMain(async c =>
@@ -224,8 +225,6 @@ public sealed class AndroidPlayer(QueueStore queueStore, PlaybackSettings settin
         var result = await new MediaController.Builder(context, token).SetConnectionHints(hints)!.BuildAsync()!.AsTask();
         var controller = result.JavaCast<MediaController>()!;
         controller.AddListener(new Listener(this));
-        // Ancien réglage par le gain du lecteur (avant le volume système) : il ne doit plus atténuer le son.
-        if (controller.Volume < 1) controller.Volume = 1;
         _controller = controller;
         // Touches de volume, panneau système… : l'état (et ce qu'affichent les autres appareils) suit.
         if (_volumeObserver is null)

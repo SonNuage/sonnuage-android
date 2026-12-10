@@ -27,6 +27,10 @@ namespace SonNuage.Mobile.Playback;
 /// Fondu réglé à 0 : rien ne change, l'enchaînement sans blanc d'ExoPlayer reste intact. Toute action de
 /// l'utilisateur pendant le fondu (pause, saut, recherche, nouvelle file) l'arrête net : la traîne se tait et le
 /// principal reprend son volume, comme le web. Tout se passe sur le thread principal (celui des lecteurs).
+/// <para>Normalisation du volume : Player.volume du principal porte le facteur de la piste en cours
+/// (<see cref="PlaybackSettings.GainFactor"/>), posé à chaque changement de piste ou de réglage. Le volume choisi par
+/// l'utilisateur est celui du système, pas celui du lecteur. Pendant un fondu, la traîne garde le facteur de la piste
+/// qui s'éteint.</para>
 /// </summary>
 public sealed class Crossfader : Java.Lang.Object, IPlayerListener
 {
@@ -48,6 +52,8 @@ public sealed class Crossfader : Java.Lang.Object, IPlayerListener
     private bool _switching;
     /// <summary>Piste quittée par un fondu, en attente d'être comptée comme écoutée en entier (<see cref="TakeHandover"/>).</summary>
     private MediaItem? _handedOver;
+    /// <summary>Facteur de normalisation de la piste que joue la traîne pendant le fondu.</summary>
+    private float _tailGain = 1;
 
     private enum Phase { Idle, Armed, Fading }
 
@@ -62,7 +68,23 @@ public sealed class Crossfader : Java.Lang.Object, IPlayerListener
         _settings = settings;
         _tick = Tick;
         player.AddListener(this);
+        settings.Changed += OnSettingsChanged;
+        ApplyGain();
     }
+
+    /// <summary>Facteur de normalisation de la piste en cours, posé sur le volume du principal.</summary>
+    private void ApplyGain()
+    {
+        var gain = (float)_settings.GainFactor(TrackItems.ToTrack(_player.CurrentMediaItem));
+        if (Math.Abs(_player.Volume - gain) > 0.0001f) _player.Volume = gain;
+    }
+
+    // Réglage changé (ici ou sur un autre appareil du compte) : appliqué tout de suite, sur le thread des lecteurs.
+    private void OnSettingsChanged() => _handler.Post(() =>
+    {
+        ApplyGain();
+        if (_phase == Phase.Fading) Ramp();
+    });
 
     /// <summary>
     /// Vrai une seule fois pour la piste qu'un fondu vient de quitter : le saut est un SEEK pour Media3, mais la
@@ -78,6 +100,7 @@ public sealed class Crossfader : Java.Lang.Object, IPlayerListener
     public void Release()
     {
         _handler.RemoveCallbacks(_tick);
+        _settings.Changed -= OnSettingsChanged;
         _player.RemoveListener(this);
         _tail.Release();
     }
@@ -151,7 +174,9 @@ public sealed class Crossfader : Java.Lang.Object, IPlayerListener
         // Un pas en retard : la traîne rattrape la position réelle (quelques dizaines de ms au plus).
         if (Math.Abs(_tail.CurrentPosition - position) > CrossfadeTiming.TickMs * 2) _tail.SeekTo(position);
         _fadeMs = (int)Math.Clamp(DurationMs() - position, CrossfadeTiming.TickMs, CrossfadeTiming.MaxFadeMs);
-        _tail.Volume = _player.Volume;
+        // La traîne garde le facteur de la piste qui s'éteint ; le principal prendra celui de la suivante.
+        _tailGain = _player.Volume;
+        _tail.Volume = _tailGain;
         _tail.Play();
 
         _handedOver = _player.CurrentMediaItem;
@@ -177,9 +202,8 @@ public sealed class Crossfader : Java.Lang.Object, IPlayerListener
     private void Ramp()
     {
         var (fadingOut, fadingIn) = CrossfadeTiming.Gains(CrossfadeTiming.Progress(SystemClock.ElapsedRealtime() - _fadeStart, _fadeMs));
-        var volume = _player.Volume;
-        _tail.Volume = (float)(volume * fadingOut);
-        SetMainGain((float)(volume * fadingIn));
+        _tail.Volume = (float)(_tailGain * fadingOut);
+        SetMainGain((float)(_player.Volume * fadingIn));
         if (fadingIn >= 1)
         {
             Stop();
@@ -241,5 +265,11 @@ public sealed class Crossfader : Java.Lang.Object, IPlayerListener
 
     public void OnPositionDiscontinuity(PlayerPositionInfo? oldPosition, PlayerPositionInfo? newPosition, int reason) => Interrupt();
 
-    public void OnMediaItemTransition(MediaItem? mediaItem, int reason) => Interrupt();
+    public void OnMediaItemTransition(MediaItem? mediaItem, int reason)
+    {
+        ApplyGain();
+        // Notre saut de début de fondu : setVolume vient de rendre au rendu le volume plein, la rampe repart de zéro.
+        if (_switching) SetMainGain(0);
+        Interrupt();
+    }
 }
