@@ -61,10 +61,14 @@ jobs:
       - name: Tests
         working-directory: sonnuage-android
         run: dotnet test --project tests/SonNuage.Mobile.Tests
+      # Workload installé depuis le dépôt : son global.json y choisit le SDK, celui du build. Lancé à la racine, il
+      # visait le SDK le plus récent de la machine (autre bande de versions) et le build ne le trouvait pas.
       - name: SDK Android et workload MAUI
+        working-directory: sonnuage-android
         run: |
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0" "platform-tools" > /dev/null
+          dotnet --version
           dotnet workload install maui-android
       - name: Keystore
         env:
