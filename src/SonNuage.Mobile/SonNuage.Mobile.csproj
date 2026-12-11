@@ -11,7 +11,7 @@
     <ApplicationTitle>SonNuage</ApplicationTitle>
     <ApplicationId>org.pmjb.sonnuage</ApplicationId>
     <ApplicationDisplayVersion>$(Version)</ApplicationDisplayVersion>
-    <!-- Surchargé par la CI (-p:ApplicationVersion=$CI_PIPELINE_IID) : doit croître à chaque build installé. -->
+    <!-- Surchargé par la CI (X.Y.Z → X·1 000 000 + Y·1 000 + Z, voir .gitlab-ci.yml) : doit croître à chaque build installé. -->
     <ApplicationVersion>1</ApplicationVersion>
     <SupportedOSPlatformVersion>26.0</SupportedOSPlatformVersion>
 

@@ -95,8 +95,13 @@ android-apk:
     - dotnet nuget update source sonnuage --username gitlab-ci-token --password "$CI_JOB_TOKEN" --store-password-in-clear-text --configfile nuget.config
     # Règles pures du lecteur (fondu enchaîné…), sans émulateur : quelques secondes avant le build.
     - dotnet test --project tests/SonNuage.Mobile.Tests
+    # versionCode : déduit de la version publiée (X.Y.Z → X·1 000 000 + Y·1 000 + Z), le même pour l'APK de GitLab et
+    # celui de GitHub (Obtainium…), pour qu'Android accepte l'un par-dessus l'autre. Builds de branche : le numéro du
+    # pipeline, toujours plus petit.
+    - case "$VERSION" in *-*) CODE="$CI_PIPELINE_IID" ;; *) CODE=$(echo "$VERSION" | awk -F. '{print $1*1000000+$2*1000+$3}') ;; esac
+    - echo "versionCode $CODE"
     - dotnet publish src/SonNuage.Mobile/SonNuage.Mobile.csproj -f net10.0-android -c Release -o out
-        -p:Version="$VERSION" -p:ApplicationVersion="$CI_PIPELINE_IID"
+        -p:Version="$VERSION" -p:ApplicationVersion="$CODE"
         -p:AndroidKeyStore=true -p:AndroidSigningKeyStore="$CI_PROJECT_DIR/sonnuage.keystore"
         -p:AndroidSigningKeyAlias="$ANDROID_KEY_ALIAS"
         -p:AndroidSigningStorePass=env:ANDROID_KEYSTORE_PASSWORD -p:AndroidSigningKeyPass=env:ANDROID_KEY_PASSWORD

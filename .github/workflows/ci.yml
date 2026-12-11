@@ -86,9 +86,13 @@ jobs:
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
           VERSION: ${{ steps.v.outputs.value }}
         run: |
+          # versionCode : même calcul que sur GitLab (X.Y.Z → X·1 000 000 + Y·1 000 + Z), sinon Android refuse
+          # d'installer l'APK de l'un par-dessus celui de l'autre. Builds de branche : le numéro d'exécution.
+          case "$VERSION" in *-*) CODE="$GITHUB_RUN_NUMBER" ;; *) CODE=$(echo "$VERSION" | awk -F. '{print $1*1000000+$2*1000+$3}') ;; esac
+          echo "versionCode $CODE"
           dotnet publish src/SonNuage.Mobile/SonNuage.Mobile.csproj -f net10.0-android -c Release -o out \
             -p:SonNuageRepo="$GITHUB_WORKSPACE/sonnuage" -p:AndroidSdkDirectory="$ANDROID_HOME" \
-            -p:Version="$VERSION" -p:ApplicationVersion="$GITHUB_RUN_NUMBER" \
+            -p:Version="$VERSION" -p:ApplicationVersion="$CODE" \
             -p:AndroidKeyStore=true -p:AndroidSigningKeyStore="$RUNNER_TEMP/sonnuage.keystore" \
             -p:AndroidSigningKeyAlias="${{ secrets.ANDROID_KEY_ALIAS }}" \
             -p:AndroidSigningStorePass=env:ANDROID_KEYSTORE_PASSWORD -p:AndroidSigningKeyPass=env:ANDROID_KEY_PASSWORD
