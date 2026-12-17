@@ -21,11 +21,15 @@ public sealed class VisualizerHost : IVisualizerHost
     private const int Bands = 64;
     private const int Points = 128;
     private const long VideoCacheBytes = 4L * 1024 * 1024 * 1024;
+    private const int VideoRetries = 3;
+    private static readonly TimeSpan VideoPause = TimeSpan.FromMilliseconds(500);
     private static SimpleCache? _videoCache;
 
     private CancellationTokenSource? _sound;
     private SurfaceView? _surface;
     private IExoPlayer? _video;
+    private int _videoRequest;
+    private DateTime _videoReleased;
 
     public bool Available => TvDisplay.IsTv;
 
@@ -80,45 +84,69 @@ public sealed class VisualizerHost : IVisualizerHost
 
     public Task PlayVideoAsync(string url, string key) => MainThread.InvokeOnMainThreadAsync(() =>
     {
-        if (TvDisplay.View is not { Parent: ViewGroup parent } view) return;
-        if (_video is null)
+        var request = ++_videoRequest;
+        return OpenVideoAsync(url, key, request, 0);
+    });
+
+    private async Task OpenVideoAsync(string url, string key, int request, int attempt)
+    {
+        // Une télé n'a pas la mémoire de deux vidéos 4K : l'ancienne doit être fermée, et sa surface rendue, avant d'ouvrir la suivante.
+        ReleaseVideo();
+        var wait = _videoReleased + VideoPause * (attempt + 1) - DateTime.UtcNow;
+        if (wait > TimeSpan.Zero) await Task.Delay(wait);
+        if (request != _videoRequest || TvDisplay.View is not { Parent: ViewGroup parent } view) return;
+        var context = view.Context!;
+        _videoCache ??= new SimpleCache(new Java.IO.File(context.CacheDir, "ambiences"), new LeastRecentlyUsedCacheEvictor(VideoCacheBytes), new StandaloneDatabaseProvider(context));
+        var source = new CacheDataSource.Factory()
+            .SetCache(_videoCache)!
+            .SetUpstreamDataSourceFactory(new DefaultHttpDataSource.Factory().SetUserAgent("SonNuage-Android")!)!;
+        // Petit tampon : en 4K, la mémoire d'une télé se remplit vite.
+        var load = new DefaultLoadControl.Builder().SetBufferDurationsMs(5_000, 10_000, 1_000, 2_000)!.SetTargetBufferBytes(48 * 1024 * 1024)!.Build();
+        _video = new ExoPlayerBuilder(context).SetMediaSourceFactory(new DefaultMediaSourceFactory(source))!.SetLoadControl(load)!.Build()!;
+        _video.RepeatMode = PlayerConst.RepeatOne;
+        _video.TrackSelectionParameters = _video.TrackSelectionParameters!.BuildUpon()!.SetTrackTypeDisabled(C.TrackTypeAudio, true)!.Build()!;
+        _video.AddListener(new VideoErrors(error =>
         {
-            var context = view.Context!;
-            _videoCache ??= new SimpleCache(new Java.IO.File(context.CacheDir, "ambiences"), new LeastRecentlyUsedCacheEvictor(VideoCacheBytes), new StandaloneDatabaseProvider(context));
-            var source = new CacheDataSource.Factory()
-                .SetCache(_videoCache)!
-                .SetUpstreamDataSourceFactory(new DefaultHttpDataSource.Factory().SetUserAgent("SonNuage-Android")!)!;
-            // Petit tampon : en 4K, la mémoire d'une télé se remplit vite.
-            var load = new DefaultLoadControl.Builder().SetBufferDurationsMs(5_000, 10_000, 1_000, 2_000)!.SetTargetBufferBytes(48 * 1024 * 1024)!.Build();
-            _video = new ExoPlayerBuilder(context).SetMediaSourceFactory(new DefaultMediaSourceFactory(source))!.SetLoadControl(load)!.Build()!;
-            _video.RepeatMode = PlayerConst.RepeatOne;
-            _video.TrackSelectionParameters = _video.TrackSelectionParameters!.BuildUpon()!.SetTrackTypeDisabled(C.TrackTypeAudio, true)!.Build()!;
-            _surface = new SurfaceView(context);
-            parent.AddView(_surface, 0);
-            // Le conteneur de MAUI ne place que ses propres vues.
-            _surface.Layout(0, 0, view.Width, view.Height);
-            _video.SetVideoSurfaceView(_surface);
-            view.SetBackgroundColor(Android.Graphics.Color.Transparent);
-        }
+            Android.Util.Log.Warn("SonNuage", $"Vidéo d'ambiance, essai {attempt + 1} : {error}");
+            if (request == _videoRequest && attempt < VideoRetries) _ = OpenVideoAsync(url, key, request, attempt + 1);
+        }));
+        _surface = new SurfaceView(context);
+        parent.AddView(_surface, 0);
+        // Le conteneur de MAUI ne place que ses propres vues.
+        _surface.Layout(0, 0, view.Width, view.Height);
+        _video.SetVideoSurfaceView(_surface);
+        view.SetBackgroundColor(Android.Graphics.Color.Transparent);
         _video.SetMediaItem(new MediaItem.Builder().SetUri(url)!.SetCustomCacheKey(key)!.Build()!);
         _video.Prepare();
         _video.PlayWhenReady = true;
-    });
+    }
 
     public Task StopVideoAsync() => MainThread.InvokeOnMainThreadAsync(() =>
+    {
+        _videoRequest++;
+        ReleaseVideo();
+    });
+
+    private void ReleaseVideo()
     {
         if (_video is null) return;
         _video.Release();
         _video = null;
         if (_surface?.Parent is ViewGroup parent) parent.RemoveView(_surface);
         _surface = null;
+        _videoReleased = DateTime.UtcNow;
         TvDisplay.View?.SetBackgroundColor(Android.Graphics.Color.Black);
-    });
+    }
 
     public Task StopAsync()
     {
         _sound?.Cancel();
         _sound = null;
         return StopVideoAsync();
+    }
+
+    private sealed class VideoErrors(Action<string> failed) : Java.Lang.Object, IPlayerListener
+    {
+        public void OnPlayerError(PlaybackException? error) => failed(error?.Cause?.Message ?? error?.Message ?? "");
     }
 }
