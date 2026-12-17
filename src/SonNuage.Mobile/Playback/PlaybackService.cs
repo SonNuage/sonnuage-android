@@ -91,6 +91,7 @@ public sealed class PlaybackService : MediaLibraryService
             .SetHandleAudioBecomingNoisy(true)!
             .SetWakeMode(C.WakeModeNetwork)!
             .Build()!;
+        AudioSessionId = exo.AudioSessionId;
         exo.ShuffleOrder = new ShuffleOrderUnshuffledShuffleOrder(0);
         var player = _player = new ShufflingPlayer(exo);
         // Second lecteur du fondu enchaîné (voir Crossfader) : mêmes sources et même cache, sans focus audio ni
@@ -156,8 +157,12 @@ public sealed class PlaybackService : MediaLibraryService
     // Le binding expose aussi la méthode de la classe parente comme abstraite.
     public override MediaSession? OnGetSession(MediaSession.ControllerInfo? controllerInfo) => _session;
 
+    /// <summary>Session audio du lecteur principal, pour le visualiseur. Null sans service.</summary>
+    public static int? AudioSessionId { get; private set; }
+
     public override void OnDestroy()
     {
+        AudioSessionId = null;
         if (_accounts is not null) _accounts.ActiveChanged -= OnAccountChanged;
         if (_linked is not null && _routing is not null) _linked.StateChanged -= _routing.Refresh;
         if (JamRoutingPlayer.Current == _routing) JamRoutingPlayer.Current = null;

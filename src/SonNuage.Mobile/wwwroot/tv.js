@@ -74,7 +74,7 @@
 
   // Touche Retour (voir MainActivity) : ferme ce qui est ouvert, sinon page précédente, sinon menu. Sur le menu de
   // l'accueil, rien à faire ici (false) : l'appli passe en arrière-plan.
-  const CLOSE = ['.modal-header .icon-btn', '.menu-backdrop', '.search-overlay-close', '.now-playing .icon-btn'];
+  const CLOSE = ['.modal-header .icon-btn', '.menu-backdrop', '.vis-close', '.search-overlay-close', '.now-playing .icon-btn'];
   window.sonnuageTvBack = () => {
     for (const selector of CLOSE) {
       const buttons = [...document.querySelectorAll(selector)];
