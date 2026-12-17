@@ -23,6 +23,9 @@ public static class TvDisplay
     public static bool IsTv { get; } =
         (Android.App.Application.Context.GetSystemService(Context.UiModeService) as UiModeManager)?.CurrentModeType == UiMode.TypeTelevision;
 
+    /// <summary>La webview, sur une télé et tant qu'elle est à l'écran.</summary>
+    public static Android.Webkit.WebView? View => _view is not null && _view.TryGetTarget(out var view) && view.IsAttachedToWindow ? view : null;
+
     public static int Width
     {
         get => Preferences.Default.Get(WidthKey, DefaultWidth);
