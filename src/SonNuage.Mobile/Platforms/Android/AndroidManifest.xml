@@ -2,7 +2,9 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
     <!-- Le SDK Glyph Matrix de Nothing déclare Android 13 minimum : l'appli reste installable dès Android 8, elle ne
          l'appelle que sur un Nothing Phone (3) (GlyphCloud.Supported). -->
-    <uses-sdk tools:overrideLibrary="com.nothing.thirdparty" />
+    <!-- targetSdkVersion est à écrire dès que cette balise existe : sans lui, l'APK visait Android 9 (28), celui du SDK
+         Glyph, et Play Protect en bloquait l'installation. -->
+    <uses-sdk android:targetSdkVersion="36" tools:overrideLibrary="com.nothing.thirdparty" />
     <!-- Pas de sauvegarde automatique : restaurées sur un autre appareil ou après réinstallation, les préférences
          chiffrées de SecureStorage (jetons) sont illisibles sans la clé Keystore d'origine. -->
     <application
