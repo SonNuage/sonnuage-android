@@ -9,6 +9,7 @@
         android:allowBackup="false"
         android:icon="@mipmap/appicon"
         android:roundIcon="@mipmap/appicon_round"
+        android:banner="@drawable/tv_banner"
         android:supportsRtl="true"
         android:networkSecurityConfig="@xml/network_security_config">
         <!-- Déclare l'app comme source média pour Android Auto. -->
@@ -32,4 +33,13 @@
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <!-- Matrice Glyph du Nothing Phone (3) : animation du logo pendant la lecture et Glyph Toy SonNuage. -->
     <uses-permission android:name="com.nothing.ketchum.permission.ENABLE" />
+    <!-- Télé : accueil Android TV (leanback), sans écran tactile. -->
+    <uses-feature android:name="android.software.leanback" android:required="false" />
+    <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+    <!-- Dictée du système, pour la recherche à la télécommande (VoiceInput). -->
+    <queries>
+        <intent>
+            <action android:name="android.speech.action.RECOGNIZE_SPEECH" />
+        </intent>
+    </queries>
 </manifest>

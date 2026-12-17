@@ -1,6 +1,6 @@
 # Pipeline GitHub Actions, équivalent de .gitlab-ci.yml.
-#  - apk     : APK signé en artefact (sonnuage-X.Y.Z.apk)
-#  - release : sur tag vX.Y.Z, release GitHub avec l'APK
+#  - apk     : APK signés en artefact, téléphone (sonnuage-X.Y.Z.apk) et télé 32 bits (sonnuage-tv-X.Y.Z.apk)
+#  - release : sur tag vX.Y.Z, release GitHub avec les APK
 #
 # Les pages viennent des sources du dépôt sonnuage, extrait à côté de celui-ci (../sonnuage), plutôt que du paquet
 # NuGet : pas de registre à authentifier. Dépôt privé : définir le secret SONNUAGE_REPO_TOKEN (jeton en lecture).
@@ -90,16 +90,21 @@ jobs:
           # d'installer l'APK de l'un par-dessus celui de l'autre. Builds de branche : le numéro d'exécution.
           case "$VERSION" in *-*) CODE="$GITHUB_RUN_NUMBER" ;; *) CODE=$(echo "$VERSION" | awk -F. '{print $1*1000000+$2*1000+$3}') ;; esac
           echo "versionCode $CODE"
-          dotnet publish src/SonNuage.Mobile/SonNuage.Mobile.csproj -f net10.0-android -c Release -o out \
-            -p:SonNuageRepo="$GITHUB_WORKSPACE/sonnuage" -p:AndroidSdkDirectory="$ANDROID_HOME" \
-            -p:Version="$VERSION" -p:ApplicationVersion="$CODE" \
-            -p:AndroidKeyStore=true -p:AndroidSigningKeyStore="$RUNNER_TEMP/sonnuage.keystore" \
-            -p:AndroidSigningKeyAlias="${{ secrets.ANDROID_KEY_ALIAS }}" \
-            -p:AndroidSigningStorePass=env:ANDROID_KEYSTORE_PASSWORD -p:AndroidSigningKeyPass=env:ANDROID_KEY_PASSWORD
-          mkdir -p dist && cp out/*-Signed.apk "dist/sonnuage-$VERSION.apk"
+          # Deux APK de la même appli : téléphone (64 bits), puis télé (32 bits, voir SonNuageTv dans le csproj).
+          for tv in false true; do
+            dotnet publish src/SonNuage.Mobile/SonNuage.Mobile.csproj -f net10.0-android -c Release -o "out-$tv" \
+              -p:SonNuageTv="$tv" -p:SonNuageRepo="$GITHUB_WORKSPACE/sonnuage" -p:AndroidSdkDirectory="$ANDROID_HOME" \
+              -p:Version="$VERSION" -p:ApplicationVersion="$CODE" \
+              -p:AndroidKeyStore=true -p:AndroidSigningKeyStore="$RUNNER_TEMP/sonnuage.keystore" \
+              -p:AndroidSigningKeyAlias="${{ secrets.ANDROID_KEY_ALIAS }}" \
+              -p:AndroidSigningStorePass=env:ANDROID_KEYSTORE_PASSWORD -p:AndroidSigningKeyPass=env:ANDROID_KEY_PASSWORD
+          done
+          mkdir -p dist
+          cp out-false/*-Signed.apk "dist/sonnuage-$VERSION.apk"
+          cp out-true/*-Signed.apk "dist/sonnuage-tv-$VERSION.apk"
           rm -f "$RUNNER_TEMP/sonnuage.keystore"
-          # Contrôle : l'APK publié est bien signé (sinon Android refuse de l'installer).
-          "$ANDROID_HOME"/build-tools/36.0.0/apksigner verify --print-certs "dist/sonnuage-$VERSION.apk" | head -3
+          # Contrôle : les APK publiés sont bien signés (sinon Android refuse de les installer).
+          for apk in dist/*.apk; do "$ANDROID_HOME"/build-tools/36.0.0/apksigner verify --print-certs "$apk"; done
       - uses: actions/upload-artifact@v4
         with:
           name: sonnuage-android

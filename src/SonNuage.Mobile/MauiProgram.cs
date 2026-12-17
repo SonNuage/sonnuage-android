@@ -37,6 +37,9 @@ public static class MauiProgram
         builder.Services.AddSingleton(_ => SpotifyAuth.Create());
         builder.Services.AddSingleton<IMusicServiceAuth>(sp => sp.GetRequiredService<SpotifyLoopbackAuth>());
         builder.Services.AddSingleton<IJamScanner, JamScanner>();
+        // Télé : connexion par QR code et recherche à la voix.
+        builder.Services.AddSingleton<IPairingDisplay, PairingDisplay>();
+        builder.Services.AddSingleton<IVoiceInput, VoiceInput>();
 
         var app = builder.Build();
         // Le service de lecture peut démarrer seul (Android Auto) avant toute interface : comptes (migration comprise)
