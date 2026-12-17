@@ -41,7 +41,7 @@
     <!-- Dictée du système, pour la recherche à la télécommande (VoiceInput). -->
     <queries>
         <intent>
-            <action android:name="android.speech.action.RECOGNIZE_SPEECH" />
+            <action android:name="android.speech.RecognitionService" />
         </intent>
     </queries>
 </manifest>

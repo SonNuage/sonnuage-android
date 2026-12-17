@@ -21,6 +21,7 @@
     <RuntimeIdentifiers>android-arm64</RuntimeIdentifiers>
     <!-- APK à part pour les télés (-p:SonNuageTv=true) : beaucoup n'ont qu'un Android 32 bits, même récentes. -->
     <RuntimeIdentifiers Condition="'$(SonNuageTv)' == 'true'">android-arm</RuntimeIdentifiers>
+    <DefineConstants Condition="'$(SonNuageTv)' == 'true'">$(DefineConstants);SONNUAGE_TV</DefineConstants>
     <!-- Les DTO sont (dé)sérialisés par réflexion : on ne rogne que le framework. -->
     <TrimMode>partial</TrimMode>
   </PropertyGroup>

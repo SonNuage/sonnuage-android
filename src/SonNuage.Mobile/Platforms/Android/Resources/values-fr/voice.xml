@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="voice_listening">J’écoute… Parlez vers la télé.</string>
+    <string name="voice_nothing">Je n’ai rien entendu.</string>
+    <string name="voice_retry">OK pour réessayer, Retour pour fermer.</string>
+    <string name="voice_network">La recherche vocale a besoin d’internet.</string>
+    <string name="voice_failed">La recherche vocale ne répond pas.</string>
+    <string name="voice_permission">Autorisez le micro pour chercher à la voix.</string>
+</resources>

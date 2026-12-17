@@ -56,10 +56,4 @@ public sealed class MainActivity : MauiAppCompatActivity
         TvDisplay.Back(() => MoveTaskToBack(true));
         return true;
     }
-
-    protected override void OnActivityResult(int requestCode, Result resultCode, Intent? data)
-    {
-        base.OnActivityResult(requestCode, resultCode, data);
-        if (requestCode == VoiceInput.RequestCode) VoiceInput.Complete(resultCode, data);
-    }
 }
