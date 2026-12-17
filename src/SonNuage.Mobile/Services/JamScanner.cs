@@ -5,7 +5,7 @@ using ZXing.Net.Maui.Controls;
 namespace SonNuage.Mobile.Services;
 
 /// <summary>
-/// Scan du QR code d'un Jam : une page caméra native (CameraX + ZXing.Net, via ZXing.Net.Maui) ouverte par-dessus
+/// Scan d'un QR code (Jam, télé à connecter) : une page caméra native (CameraX + ZXing.Net, via ZXing.Net.Maui) ouverte par-dessus
 /// l'interface. Aucun service Google : marche aussi sur un téléphone sans Play Services. Demande la permission caméra
 /// au premier usage ; refusée, le scan rend null et on colle le lien à la main.
 /// </summary>
@@ -13,14 +13,16 @@ public sealed class JamScanner : IJamScanner
 {
     public bool Available => true;
 
-    public async Task<string?> ScanAsync(CancellationToken ct)
+    public Task<string?> ScanAsync(CancellationToken ct) => ScanAsync("jam.scanHint", ct);
+
+    public async Task<string?> ScanAsync(string hintKey, CancellationToken ct)
     {
         return await MainThread.InvokeOnMainThreadAsync(async () =>
         {
             if (await Permissions.RequestAsync<Permissions.Camera>() != PermissionStatus.Granted) return null;
             if (Application.Current?.Windows.FirstOrDefault()?.Page is not { } root) return null;
 
-            var page = new QrScanPage();
+            var page = new QrScanPage(hintKey);
             await root.Navigation.PushModalAsync(page, animated: true);
             string? text;
             // L'annulation peut venir de n'importe quel thread ; la caméra ne se touche que sur le thread principal.
@@ -40,7 +42,7 @@ internal sealed class QrScanPage : ContentPage
 
     public Task<string?> Result => _result.Task;
 
-    public QrScanPage()
+    public QrScanPage(string hintKey)
     {
         BackgroundColor = Colors.Black;
         _camera = new CameraBarcodeReaderView
@@ -58,7 +60,7 @@ internal sealed class QrScanPage : ContentPage
 
         var hint = new Label
         {
-            Text = NativeText.Get("jam.scanHint", "Visez le QR code du Jam"),
+            Text = NativeText.Get(hintKey, "Visez le QR code"),
             TextColor = Colors.White,
             FontSize = 16,
             HorizontalTextAlignment = TextAlignment.Center,

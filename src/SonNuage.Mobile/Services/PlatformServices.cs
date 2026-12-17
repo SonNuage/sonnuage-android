@@ -100,5 +100,7 @@ public sealed class MobilePlatform : IPlatformInfo
     }
 
     /// <summary>Réglage du Glyph (Nothing Phone 3), toujours affiché mais grisé ailleurs (voir GlyphSettings.razor).</summary>
-    public IReadOnlyList<Type> SettingsSections { get; } = [typeof(SonNuage.Mobile.Components.GlyphSettings)];
+    public IReadOnlyList<Type> SettingsSections { get; } = TvDisplay.IsTv
+        ? [typeof(SonNuage.Mobile.Components.TvSettings)]
+        : [typeof(SonNuage.Mobile.Components.GlyphSettings)];
 }

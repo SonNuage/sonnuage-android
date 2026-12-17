@@ -39,6 +39,10 @@ from the CI (another key), the app must be uninstalled first.
 
 ## How it works
 
+- **TV** (Android TV, Google TV): separate APK, `sonnuage-tv-X.Y.Z.apk` (32-bit, build `-p:SonNuageTv=true`), because
+  many TVs only run 32-bit Android. Sign-in by QR code, scanned with the phone's camera (`sonnuage://pair` link) or
+  from **Settings › Devices**: the phone sends the server and a one-time code, encrypted over the local network. Arrow and Back keys of the remote (`wwwroot/tv.js`),
+  voice search, interface size in **Settings › TV display**.
 - **Accounts**: on first launch, the app asks for the server address, then the login. Several
   accounts (one user on one server, possibly several servers) can be signed in at the same time.
   **Settings › Accounts** shows the active account, and lets you add one, change the active account or sign

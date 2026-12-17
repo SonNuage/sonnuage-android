@@ -25,6 +25,7 @@ public sealed class MainPage : ContentPage
     {
         BackgroundColor = Color.FromArgb("#141a33");
         var view = new BlazorWebView { HostPage = "wwwroot/index.html" };
+        view.BlazorWebViewInitialized += (_, e) => TvDisplay.Configure(e.WebView);
         view.RootComponents.Add(new RootComponent { Selector = "#app", ComponentType = typeof(SonNuage.UI.App) });
         Content = view;
     }

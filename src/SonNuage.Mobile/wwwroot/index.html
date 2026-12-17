@@ -3,6 +3,23 @@
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <script>
+        // Télé : largeur de mise en page choisie dans les réglages (voir TvDisplay.cs).
+        window.sonnuageTvWidth = (width) => {
+            document.querySelector('meta[name=viewport]').content = `width=${width}, user-scalable=no, viewport-fit=cover`;
+        };
+        (() => {
+            const tv = / SonNuageTV\/(\d+)/.exec(navigator.userAgent);
+            if (!tv) return;
+            window.sonnuageTvWidth(tv[1]);
+            document.documentElement.classList.add('tv');
+            document.write('<script src="tv.js"><\/script>');
+        })();
+    </script>
+    <style>
+        /* Télé : l'élément visé par la télécommande se repère depuis le canapé. */
+        .tv :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+    </style>
     <meta name="theme-color" content="#141a33" />
     <title>SonNuage</title>
     <base href="/" />

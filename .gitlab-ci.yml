@@ -1,6 +1,6 @@
 # Pipeline SonNuage Android
 #  - prepare : image de build (SDK Android + workload MAUI), reconstruite quand sa recette change
-#  - build   : APK signé en artefact (dist/sonnuage-X.Y.Z.apk)
+#  - build   : APK signés en artefact, téléphone (dist/sonnuage-X.Y.Z.apk) et télé 32 bits (dist/sonnuage-tv-X.Y.Z.apk)
 #  - release : sur main, semantic-release choisit la version et crée le tag vX.Y.Z et sa release. Le pipeline du
 #              tag y joint l'APK (registre de paquets génériques)
 #
@@ -100,15 +100,21 @@ android-apk:
     # pipeline, toujours plus petit.
     - case "$VERSION" in *-*) CODE="$CI_PIPELINE_IID" ;; *) CODE=$(echo "$VERSION" | awk -F. '{print $1*1000000+$2*1000+$3}') ;; esac
     - echo "versionCode $CODE"
-    - dotnet publish src/SonNuage.Mobile/SonNuage.Mobile.csproj -f net10.0-android -c Release -o out
-        -p:Version="$VERSION" -p:ApplicationVersion="$CODE"
-        -p:AndroidKeyStore=true -p:AndroidSigningKeyStore="$CI_PROJECT_DIR/sonnuage.keystore"
-        -p:AndroidSigningKeyAlias="$ANDROID_KEY_ALIAS"
-        -p:AndroidSigningStorePass=env:ANDROID_KEYSTORE_PASSWORD -p:AndroidSigningKeyPass=env:ANDROID_KEY_PASSWORD
-    - mkdir -p dist && cp out/*-Signed.apk "dist/sonnuage-$VERSION.apk"
+    # Deux APK de la même appli : téléphone (64 bits), puis télé (32 bits, voir SonNuageTv dans le csproj).
+    - |
+      mkdir -p dist
+      for tv in false true; do
+        dotnet publish src/SonNuage.Mobile/SonNuage.Mobile.csproj -f net10.0-android -c Release -o "out-$tv" \
+          -p:SonNuageTv="$tv" -p:Version="$VERSION" -p:ApplicationVersion="$CODE" \
+          -p:AndroidKeyStore=true -p:AndroidSigningKeyStore="$CI_PROJECT_DIR/sonnuage.keystore" \
+          -p:AndroidSigningKeyAlias="$ANDROID_KEY_ALIAS" \
+          -p:AndroidSigningStorePass=env:ANDROID_KEYSTORE_PASSWORD -p:AndroidSigningKeyPass=env:ANDROID_KEY_PASSWORD || exit 1
+      done
+      cp out-false/*-Signed.apk "dist/sonnuage-$VERSION.apk"
+      cp out-true/*-Signed.apk "dist/sonnuage-tv-$VERSION.apk"
     - rm -f "$CI_PROJECT_DIR/sonnuage.keystore"
-    # Contrôle : l'APK publié est bien signé (sinon Android refuse de l'installer).
-    - $ANDROID_HOME/build-tools/*/apksigner verify --print-certs "dist/sonnuage-$VERSION.apk" | head -3
+    # Contrôle : les APK publiés sont bien signés (sinon Android refuse de les installer).
+    - for apk in dist/*.apk; do $ANDROID_HOME/build-tools/*/apksigner verify --print-certs "$apk" > certs.txt || exit 1; head -3 certs.txt; done
   artifacts:
     name: sonnuage-android
     paths: [dist/]

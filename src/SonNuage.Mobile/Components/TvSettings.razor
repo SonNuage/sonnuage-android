@@ -1,0 +1,24 @@
+@* Taille de l'interface, affichée par la page Réglages sur une télé (IPlatformInfo.SettingsSections).
+   Des boutons plutôt qu'une liste déroulante : un seul appui sur OK à la télécommande. *@
+@using SonNuage.Mobile.Services
+@inject IJSRuntime Js
+<section class="panel">
+    <h2>@L["tv.title"]</h2>
+    <p class="muted">@L["tv.size"]</p>
+    <div style="display: flex; flex-wrap: wrap; gap: .5rem">
+        @foreach (var (key, width) in TvDisplay.Sizes)
+        {
+            <button type="button" class="btn @(width == _width ? "primary" : "")" aria-pressed="@(width == _width ? "true" : "false")" @onclick="() => SetAsync(width)">@L[key]</button>
+        }
+    </div>
+</section>
+
+@code {
+    private int _width = TvDisplay.Width;
+
+    private async Task SetAsync(int width)
+    {
+        _width = TvDisplay.Width = width;
+        await Js.InvokeVoidAsync("sonnuageTvWidth", width);
+    }
+}

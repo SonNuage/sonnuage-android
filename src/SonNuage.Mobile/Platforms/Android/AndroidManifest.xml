@@ -2,13 +2,16 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
     <!-- Le SDK Glyph Matrix de Nothing déclare Android 13 minimum : l'appli reste installable dès Android 8, elle ne
          l'appelle que sur un Nothing Phone (3) (GlyphCloud.Supported). -->
-    <uses-sdk tools:overrideLibrary="com.nothing.thirdparty" />
+    <!-- targetSdkVersion est à écrire dès que cette balise existe : sans lui, l'APK visait Android 9 (28), celui du SDK
+         Glyph, et Play Protect en bloquait l'installation. -->
+    <uses-sdk android:targetSdkVersion="36" tools:overrideLibrary="com.nothing.thirdparty" />
     <!-- Pas de sauvegarde automatique : restaurées sur un autre appareil ou après réinstallation, les préférences
          chiffrées de SecureStorage (jetons) sont illisibles sans la clé Keystore d'origine. -->
     <application
         android:allowBackup="false"
         android:icon="@mipmap/appicon"
         android:roundIcon="@mipmap/appicon_round"
+        android:banner="@drawable/tv_banner"
         android:supportsRtl="true"
         android:networkSecurityConfig="@xml/network_security_config">
         <!-- Déclare l'app comme source média pour Android Auto. -->
@@ -32,4 +35,13 @@
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <!-- Matrice Glyph du Nothing Phone (3) : animation du logo pendant la lecture et Glyph Toy SonNuage. -->
     <uses-permission android:name="com.nothing.ketchum.permission.ENABLE" />
+    <!-- Télé : accueil Android TV (leanback), sans écran tactile. -->
+    <uses-feature android:name="android.software.leanback" android:required="false" />
+    <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+    <!-- Dictée du système, pour la recherche à la télécommande (VoiceInput). -->
+    <queries>
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
+        </intent>
+    </queries>
 </manifest>

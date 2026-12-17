@@ -39,6 +39,11 @@ de la CI (autre clé), il faut d'abord désinstaller l'appli.
 
 ## Fonctionnement
 
+- **Télé** (Android TV, Google TV) : APK à part, `sonnuage-tv-X.Y.Z.apk` (32 bits, build `-p:SonNuageTv=true`), car
+  beaucoup de télés n'ont qu'un Android 32 bits. Connexion par QR code, scanné avec l'appareil
+  photo du téléphone (lien `sonnuage://pair`) ou depuis **Réglages › Appareils** : le téléphone transmet, chiffrés sur
+  le réseau local, le serveur et un code à usage unique. Flèches et Retour de la
+  télécommande (`wwwroot/tv.js`), recherche à la voix, taille de l'interface dans **Réglages › Affichage sur la télé**.
 - **Comptes** : au premier lancement, l'application demande l'adresse du serveur puis l'identifiant. Plusieurs
   comptes (un utilisateur sur un serveur, éventuellement plusieurs serveurs) peuvent être connectés en même temps.
   **Réglages › Comptes** affiche le compte actif, permet d'en ajouter un, de changer de compte actif ou de se
