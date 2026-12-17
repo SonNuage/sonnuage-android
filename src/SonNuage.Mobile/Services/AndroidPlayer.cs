@@ -274,6 +274,7 @@ public sealed class AndroidPlayer(QueueStore queueStore, PlaybackSettings settin
             if (local.IsPlaying && !_ticker.IsRunning) _ticker.Start();
             else if (!local.IsPlaying && _ticker.IsRunning) _ticker.Stop();
         }
+        TvDisplay.KeepAwake(_state.IsPlaying || _state.IsBuffering);
         StateChanged?.Invoke();
     }
 

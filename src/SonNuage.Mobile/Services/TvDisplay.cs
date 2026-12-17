@@ -40,6 +40,15 @@ public static class TvDisplay
         _view = new WeakReference<Android.Webkit.WebView>(view);
     }
 
+    /// <summary>
+    /// Pendant la lecture, une télé ne se croit pas inactive : sans cela, elle affiche son économiseur d'écran puis
+    /// s'éteint, musique comprise. Ne joue que si SonNuage est à l'écran.
+    /// </summary>
+    public static void KeepAwake(bool playing)
+    {
+        if (_view is not null && _view.TryGetTarget(out var view) && view.KeepScreenOn != playing) view.KeepScreenOn = playing;
+    }
+
     /// <summary>Touche Retour : l'interface s'en charge (sonnuageTvBack, dans tv.js), sinon <paramref name="leave"/>.</summary>
     public static void Back(Action leave)
     {
